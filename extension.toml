@@ -1,0 +1,11 @@
+id = "jenkins"
+name = "Jenkins Declarative Pipeline Support"
+version = "0.0.1"
+schema_version = 1
+authors = ["Alessandro Bruno <alessandro.brunoh@gmail.com>"]
+description = "Syntax highlighting support for Jenkins Declarative Pipeline"
+repository = "https://github.com/alessandrobrunoh/zed-grammar-jenkins"
+
+[grammars.jenkins]
+repository = "file:///Users/tacosalfornoh/Coding/Zed/tree-sitter-jdl"
+rev = "22a720c6772effb7f798e9f7288b60c3078c87ac"

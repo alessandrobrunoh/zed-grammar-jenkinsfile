@@ -1,0 +1,13 @@
+name = "Jenkins"
+grammar = "jenkins"
+path_suffixes = ["jenkins", "Jenkinsfile", "jenkinsfile"]
+line_comments = ["// "]
+block_comment = ["/*", "*/"]
+tab_size = 2
+hard_tabs = false
+
+brackets = [
+    { start = "(", end = ")", close = true, newline = false },
+    { start = "[", end = "]", close = true, newline = false },
+    { start = "{", end = "}", close = true, newline = false },
+]

@@ -1,0 +1,207 @@
+// Jenkins Declarative Pipeline Example
+pipeline {
+    agent any
+
+    // Pipeline parameters
+    parameters {
+        string(name: 'DEPLOY_ENV', defaultValue: 'staging', description: 'Deployment environment')
+        choice(name: 'VERSION', choices: ['1.0', '1.1', '1.2'], description: 'Select version')
+        booleanParam(name: 'RUN_TESTS', defaultValue: true, description: 'Run tests?')
+        text(name: 'RELEASE_NOTES', defaultValue: 'Bug fixes and improvements', description: 'Release notes')
+    }
+
+    // Environment variables
+    environment {
+        APP_NAME = 'my-application'
+        BUILD_ID = "${env.BUILD_NUMBER}"
+        CREDENTIALS_ID = 'my-credentials'
+        DOCKER_IMAGE = 'myapp:latest'
+    }
+
+    // Build tools
+    tools {
+        maven 'Maven 3.8'
+        jdk 'JDK 11'
+    }
+
+    // Pipeline options
+    options {
+        timeout(time: 1, unit: 'HOURS')
+        retry(3)
+        disableConcurrentBuilds()
+        buildDiscarder(logRotator(numToKeepStr: '10'))
+        timestamps()
+    }
+
+    // Triggers
+    triggers {
+        cron('H 2 * * *')
+        pollSCM('H/5 * * * *')
+    }
+
+    stages {
+        stage('Initialization') {
+            steps {
+                script {
+                    echo "Starting pipeline for ${params.DEPLOY_ENV} environment"
+                    echo "Build ID: ${env.BUILD_ID}"
+                }
+            }
+        }
+
+        stage('Checkout') {
+            steps {
+                checkout scm
+                echo 'Repository checked out successfully'
+            }
+        }
+
+        stage('Build') {
+            agent {
+                docker {
+                    image 'maven:3.8.4-openjdk-11'
+                    args '-v $HOME/.m2:/root/.m2'
+                }
+            }
+            steps {
+                sh 'mvn clean compile'
+                echo 'Build completed successfully'
+            }
+        }
+
+        stage('Test') {
+            when {
+                expression { params.RUN_TESTS == true }
+            }
+            steps {
+                parallel(
+                    "Unit Tests": {
+                        sh 'mvn test'
+                    },
+                    "Integration Tests": {
+                        sh 'mvn verify -Pintegration-test'
+                    }
+                )
+            }
+        }
+
+        stage('Quality Analysis') {
+            agent {
+                label 'linux && high-memory'
+            }
+            steps {
+                sh 'mvn sonar:sonar -Dsonar.host.url=http://sonar-server:9000'
+            }
+            post {
+                always {
+                    echo 'Quality analysis completed'
+                }
+                failure {
+                    echo 'Quality analysis failed'
+                }
+            }
+        }
+
+        stage('Deploy') {
+            when {
+                anyOf {
+                    branch 'main'
+                    branch 'develop'
+                    tag pattern: "v\\d+\\.\\d+\\.\\d+", comparator: "REGEXP"
+                }
+                environment name: 'DEPLOY_ENV', value: 'production'
+            }
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: "${env.CREDENTIALS_ID}",
+                    usernameVariable: 'DEPLOY_USER',
+                    passwordVariable: 'DEPLOY_PASSWORD'
+                )]) {
+                    sh '''
+                        echo "Deploying as ${DEPLOY_USER}"
+                        ./deploy.sh ${DEPLOY_ENV}
+                    '''
+                }
+                input message: 'Deploy to production?', ok: 'Deploy'
+            }
+        }
+
+        stage('Matrix Build') {
+            matrix {
+                axes {
+                    axis {
+                        name 'PLATFORM'
+                        values 'linux', 'windows', 'macos'
+                    }
+                    axis {
+                        name 'JAVA_VERSION'
+                        values '8', '11', '17'
+                    }
+                }
+                excludes {
+                    exclude {
+                        axis {
+                            name 'PLATFORM'
+                            values 'macos'
+                        }
+                        axis {
+                            name 'JAVA_VERSION'
+                            values '8'
+                        }
+                    }
+                }
+                stages {
+                    stage('Build on Matrix') {
+                        steps {
+                            echo "Building on ${PLATFORM} with Java ${JAVA_VERSION}"
+                            sh "./build.sh --platform=${PLATFORM} --java=${JAVA_VERSION}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Post-build actions
+    post {
+        always {
+            echo 'Pipeline execution completed'
+            junit 'target/surefire-reports/**/*.xml'
+            archiveArtifacts artifacts: 'target/*.jar', fingerprint: true
+        }
+        success {
+            echo 'Pipeline succeeded!'
+            emailext(
+                subject: "SUCCESS: Job '${env.JOB_NAME} [${env.BUILD_NUMBER}]'",
+                body: "Build successful. Check console output at ${env.BUILD_URL}",
+                to: 'team@example.com'
+            )
+        }
+        failure {
+            echo 'Pipeline failed!'
+            mail to: 'devops@example.com',
+                 subject: "FAILED: Job '${env.JOB_NAME} [${env.BUILD_NUMBER}]'",
+                 body: "Build failed. Please check the logs."
+        }
+        unstable {
+            echo 'Pipeline is unstable!'
+        }
+        aborted {
+            echo 'Pipeline was aborted!'
+        }
+        changed {
+            echo 'Pipeline status changed!'
+        }
+        fixed {
+            echo 'Pipeline status is now fixed!'
+        }
+        regression {
+            echo 'Pipeline has regressed!'
+        }
+        cleanup {
+            echo 'Cleaning up workspace...'
+            sh 'rm -rf target/*'
+            deleteDir()
+        }
+    }
+}
